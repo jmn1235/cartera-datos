@@ -37,7 +37,12 @@
       "VIST",
       "VST",
       "XLU",
-      "NU"
+      "NU",
+      "MSFT",
+      "SMH",
+      "XLV",
+      "XLP",
+      "CEG"
     ],
     "stocks": [
       "GGAL",
@@ -48,10 +53,23 @@
       "BPOB8",
       "GD35",
       "GD35D",
-      "TX24"
+      "TX24",
+      "T15E7",
+      "TZX26",
+      "BPOC7"
     ],
     "corp": [
-      "PN36O"
+      "PN36O",
+      "CS48O",
+      "YM38O",
+      "PLC5O",
+      "DNC3O",
+      "YM37O",
+      "YMCVO",
+      "TLCPO"
+    ],
+    "notes": [
+      "S30S6"
     ]
   },
   "usa": [

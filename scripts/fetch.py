@@ -147,8 +147,8 @@ for kind, syms in cfg.get("byma", {}).items():
         path = D / "hist" / f"{sym}.json"
         cur = load(path, {})
         n0 = len(cur)
+        rows = None
         if kind in HIST_KINDS:
-            rows = None
             if time.time() - T0 < BUDGET:
                 try:
                     rows = get(f"https://data912.com/historical/{kind}/{sym}", tries=2, timeout=25)
@@ -166,6 +166,7 @@ for kind, syms in cfg.get("byma", {}).items():
                 status["ok"].append(f"hist {sym}: {len(rows)} ruedas en la fuente ({fechas[0]} a {fechas[-1]}), {len(cur)} guardadas (+{len(cur) - n0})")
             else:
                 status["errors"].append(f"hist {sym}: data912 no tiene historial ({str(rows)[:80]})")
+        if True:
             # respaldo: Yahoo Finance tiene los CEDEARs y bonos de BYMA como <TICKER>.BA (completa lo que falte, no pisa data912)
             if not (isinstance(rows, list) and len(rows) > 300) and time.time() - T0 < BUDGET:
                 try:
