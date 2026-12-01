@@ -246,4 +246,23 @@ save(D / "fx.json", fx)
 
 status["finishedAt"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
 save(D / "status.json", status)
+
+# ---------- 5. Paquete único para la app web (una sola descarga) ----------
+try:
+    last_now = load(D / "last.json", {})
+    live = {}
+    for kind, m in (last_now.get("byma") or {}).items():
+        for sym, v in m.items():
+            live.setdefault(sym, v)
+    bundle = {
+        "asOf": last_now.get("asOf"), "updatedAt": status["finishedAt"], "src": "data912 / Yahoo Finance / argentinadatos",
+        "live": live,
+        "hist": {f.stem: load(f, {}) for f in sorted((D / "hist").glob("*.json"))},
+        "us": {f.stem: load(f, {}) for f in sorted((D / "us").glob("*.json"))},
+        "fx": {"mep": fx.get("mep", {}), "ccl": fx.get("ccl", {})},
+        "errors": status["errors"][:50],
+    }
+    save(D / "bundle.json", bundle)
+except Exception as e:
+    print("bundle:", e)
 print(json.dumps({"ok": len(status["ok"]), "errors": status["errors"]}, ensure_ascii=False, indent=1))
