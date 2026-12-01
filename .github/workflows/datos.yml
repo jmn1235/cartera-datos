@@ -24,6 +24,11 @@ jobs:
           python-version: "3.12"
       - name: Bajar precios
         run: python scripts/fetch.py
+        env:
+          FS_API_KEY: ${{ secrets.FS_API_KEY }}
+          FS_PROJECT: ${{ secrets.FS_PROJECT }}
+          FS_EMAIL: ${{ secrets.FS_EMAIL }}
+          FS_PASSWORD: ${{ secrets.FS_PASSWORD }}
       - name: Guardar cambios
         run: |
           git config user.name "cartera-datos[bot]"

@@ -79,6 +79,35 @@ def norm_date(s):
 
 cfg = json.loads((R / "tickers.json").read_text())
 DESDE = cfg.get("desde", "2023-06-01")
+
+# Activos de la cartera leídos de Firebase (versión web): así un activo nuevo tiene historial sin tocar tickers.json.
+# Usa el usuario "analista" (solo lectura de activos) con los secretos FS_* del repositorio; si no están, se saltea.
+cfg_extra = {"byma": {}, "usa": []}
+if os.environ.get("FS_EMAIL") and os.environ.get("FS_PASSWORD"):
+    try:
+        sys.path.insert(0, str(R / "scripts"))
+        import fsrest
+        _assets = fsrest.list_coll(fsrest.login(), "assets")
+        listed = {x for v in cfg.get("byma", {}).values() for x in v} | set(cfg.get("usa", []))
+        for aid, a in _assets.items():
+            typ, ccy = a.get("type", ""), a.get("priceCurrency", "ARS")
+            if typ == "accion_usa" or aid.endswith(".E"):
+                u = a.get("underlying") or (aid[:-2] if aid.endswith(".E") else aid)
+                if u not in listed: cfg_extra["usa"].append(u)
+                continue
+            sym = aid + ("D" if ccy == "USD_MEP" and not aid.endswith("D") else "C" if ccy == "USD_CABLE" and not aid.endswith("C") else "")
+            kind = {"bono": "bonds", "letra": "notes", "on": "corp", "accion_ar": "stocks"}.get(typ, "cedears")
+            for t in {sym, aid}:
+                if t not in listed:
+                    cfg_extra["byma"].setdefault(kind, []).append(t)
+        n = sum(len(v) for v in cfg_extra["byma"].values()) + len(cfg_extra["usa"])
+        status["ok"].append(f"firebase: {len(_assets)} activos, {n} tickers fuera de tickers.json")
+    except BaseException as e:  # fsrest usa sys.exit ante errores
+        status["errors"].append(f"firebase: {str(e)[:200]}")
+for k, v in cfg_extra["byma"].items():
+    cfg.setdefault("byma", {}).setdefault(k, [])
+    cfg["byma"][k] = sorted(set(cfg["byma"][k]) | set(v))
+cfg["usa"] = sorted(set(cfg.get("usa", [])) | set(cfg_extra["usa"]))
 today = datetime.datetime.utcnow() - datetime.timedelta(hours=3)  # hora de Buenos Aires
 TODAY = today.strftime("%Y-%m-%d")
 
