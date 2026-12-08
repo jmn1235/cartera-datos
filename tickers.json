@@ -88,5 +88,10 @@
       "GOLD"
     ]
   },
-  "_nota_alias": "alias: tickers anteriores del mismo activo (Barrick cotizó como GOLD hasta 2025). Su historial completa las fechas que el ticker actual no tiene."
+  "_nota_alias": "alias: tickers anteriores del mismo activo (Barrick cotizó como GOLD hasta 2025). Su historial completa las fechas que el ticker actual no tiene.",
+  "origen": {
+    "BRKB": "BRK-B",
+    "DISN": "DIS"
+  },
+  "_nota_origen": "origen: símbolo de Yahoo del activo de origen cuando no es igual al del CEDEAR. El subyacente cargado en la app (campo 'Subyacente en EE.UU.') tiene prioridad."
 }

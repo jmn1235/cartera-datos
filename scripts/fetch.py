@@ -83,6 +83,7 @@ DESDE = cfg.get("desde", "2023-06-01")
 # Activos de la cartera leídos de Firebase (versión web): así un activo nuevo tiene historial sin tocar tickers.json.
 # Usa el usuario "analista" (solo lectura de activos) con los secretos FS_* del repositorio; si no están, se saltea.
 cfg_extra = {"byma": {}, "usa": []}
+_assets = {}
 if os.environ.get("FS_EMAIL") and os.environ.get("FS_PASSWORD"):
     try:
         sys.path.insert(0, str(R / "scripts"))
@@ -110,6 +111,21 @@ for k, v in cfg_extra["byma"].items():
 cfg["usa"] = sorted(set(cfg.get("usa", [])) | set(cfg_extra["usa"]))
 today = datetime.datetime.utcnow() - datetime.timedelta(hours=3)  # hora de Buenos Aires
 TODAY = today.strftime("%Y-%m-%d")
+
+
+def prev_weekday(d):
+    d -= datetime.timedelta(days=1)
+    while d.weekday() >= 5:
+        d -= datetime.timedelta(days=1)
+    return d
+
+
+# Fecha del precio "en vivo": en un día hábil desde las 11 (apertura de BYMA) es la rueda de hoy; antes de las 11
+# o en fin de semana, el panel muestra el cierre de la rueda anterior (las corridas atrasadas de GitHub caen de noche).
+if today.weekday() < 5 and today.hour >= 11:
+    LIVE_DATE, LIVE_OVERWRITE = TODAY, True
+else:
+    LIVE_DATE, LIVE_OVERWRITE = prev_weekday(today).strftime("%Y-%m-%d"), False
 
 # ---------- 1. BYMA en vivo: todos los símbolos ----------
 LIVE = {"cedears": "arg_cedears", "stocks": "arg_stocks", "bonds": "arg_bonds", "notes": "arg_notes", "corp": "arg_corp"}
@@ -209,8 +225,8 @@ for kind, syms in cfg.get("byma", {}).items():
                     status["errors"].append(f"hist {sym}: Yahoo {sym}.BA tampoco ({str(e)[:120]})")
         # el último precio en vivo también suma al historial (así crece aunque no haya endpoint histórico)
         lv = alllive.get(sym)
-        if lv and today.weekday() < 5:
-            cur[TODAY] = lv[0]
+        if lv and (LIVE_OVERWRITE or LIVE_DATE not in cur):
+            cur[LIVE_DATE] = lv[0]
         elif not lv:
             status["errors"].append(f"live {sym}: no figura en los paneles de BYMA de data912")
         if cur:
@@ -255,6 +271,40 @@ for sym in cfg.get("usa", []):
         status["errors"].append(f"us {sym}: {e}")
     time.sleep(0.5)
 
+# ---------- 3b. Activo de origen de cada CEDEAR (Yahoo, cierre ajustado por splits, sin dividendos) ----------
+# La app muestra los precios de los CEDEARs como el precio del activo de origen en US$ (para comparar con cualquier
+# gráfico de EE.UU.); el valor y el resultado siguen saliendo del precio del CEDEAR en pesos.
+def yahoo_sym(u):
+    return str(u).strip().upper().replace(".", "-").replace("/", "-")
+
+
+ced_list = list(cfg.get("byma", {}).get("cedears", []))
+ced_set = set(ced_list)
+omap = dict(cfg.get("origen") or {})
+for aid, a in _assets.items():  # el subyacente cargado en la app manda
+    if a.get("type") in ("cedear", "cedear_etf") and a.get("underlying") and not a.get("mergeInto"):
+        omap[aid] = a["underlying"]
+ORIGEN = {}  # símbolo de BYMA -> símbolo de Yahoo
+for sym in ced_list:
+    base = sym[:-1] if sym[-1:] in ("D", "C") and sym[:-1] in ced_set else None
+    if base:  # especie en dólares del mismo CEDEAR (RIOD, QQQC): mismo origen
+        ORIGEN[sym] = yahoo_sym(omap.get(base, base))
+    else:
+        ORIGEN[sym] = yahoo_sym(omap.get(sym, sym))
+for usym in sorted(set(ORIGEN.values())):
+    path = D / "origen" / f"{usym}.json"
+    cur = load(path, {})
+    try:
+        n0 = len(cur)
+        got = yahoo(usym, P1, P2)  # cierre ajustado por splits: se reemplaza entero (un split nuevo cambia el pasado)
+        if got:
+            cur = got
+            save(path, cur)
+        status["ok"].append(f"origen {usym}: {len(cur)} ({len(cur) - n0:+d})")
+    except Exception as e:
+        status["errors"].append(f"origen {usym}: {str(e)[:160]}")
+    time.sleep(0.4)
+
 # ---------- 4. Dólar MEP y CCL (argentinadatos) ----------
 fx = load(D / "fx.json", {"mep": {}, "ccl": {}})
 for key, casa in (("mep", "bolsa"), ("ccl", "contadoconliqui")):
@@ -273,6 +323,26 @@ for key, casa in (("mep", "bolsa"), ("ccl", "contadoconliqui")):
 fx["src"] = "argentinadatos (venta)"
 save(D / "fx.json", fx)
 
+# ---------- 4b. Cambios de ratio de los CEDEARs (ver scripts/ratios.py) ----------
+sys.path.insert(0, str(R / "scripts"))
+import ratios  # noqa: E402
+ADJ = {}
+for sym, usym in ORIGEN.items():
+    ced = load(D / "hist" / f"{sym}.json", {})
+    us = load(D / "origen" / f"{usym}.json", {})
+    if not ced or not us:
+        continue
+    if sym.endswith("C") and sym[:-1] in ced_set:
+        fxf = lambda d: 1.0  # noqa: E731  (cable: ya está en dólares)
+    elif sym.endswith("D") and sym[:-1] in ced_set:
+        fxf = lambda d: (lambda c, m: c / m if c and m else None)(ratios.nearest_fx(fx["ccl"], d), ratios.nearest_fx(fx["mep"], d))  # noqa: E731
+    else:
+        fxf = lambda d: ratios.nearest_fx(fx["ccl"], d)  # noqa: E731
+    found = ratios.detect(ratios.implied(ced, us, fxf))
+    if found:
+        ADJ[sym] = found
+        status["ok"].append(f"ratio {sym}: " + ", ".join(f"{d} ÷{k}" for d, k in found))
+
 status["finishedAt"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
 save(D / "status.json", status)
 
@@ -288,6 +358,10 @@ try:
         "live": live,
         "hist": {f.stem: load(f, {}) for f in sorted((D / "hist").glob("*.json"))},
         "us": {f.stem: load(f, {}) for f in sorted((D / "us").glob("*.json"))},
+        "liveDate": LIVE_DATE,
+        "origen": ORIGEN,
+        "px": {f.stem: load(f, {}) for f in sorted((D / "origen").glob("*.json")) if f.stem in set(ORIGEN.values())},
+        "adj": ADJ,
         "fx": {"mep": fx.get("mep", {}), "ccl": fx.get("ccl", {})},
         "errors": status["errors"][:50],
     }
